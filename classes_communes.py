@@ -75,7 +75,9 @@ class Metrique:
         return self.valeur >= self.seuil_warning
 
     def is_error(self) -> bool :
-        pass
+        if self.seuil_critical is None:
+            return False
+        return self.valeur >= self.seuil_critical
 
     def formater(self) -> str :
         pass
