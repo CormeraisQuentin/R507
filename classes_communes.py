@@ -79,8 +79,11 @@ class Metrique:
             return False
         return self.valeur >= self.seuil_critical
 
-    def formater(self) -> str :
-        pass
+    def formater_sortie(self) -> str :
+        unite_sortie = ""
+        if self.unite :
+            unite_sortie = f"{self.unite}"
+        return f"{self.nom}: {self.valeur}{unite_sortie}"
 
     def to_dict(self) -> dict :
         return {
