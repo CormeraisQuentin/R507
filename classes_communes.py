@@ -1,7 +1,9 @@
-from dataclasses import dataclass, field
+from pydantic import BaseModel, Field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
+import urllib.error
+import urllib.request
 import json
 import time
 
@@ -19,15 +21,14 @@ class ImportanceAlerte(str, Enum):
     WARNING ="warning"
     CRITICAL = "critical"
 
-@dataclass
-class Equipement:
+class Equipement(BaseModel):
     id_equipement: str
     nom: str
     adresse_ip: str
     type_equipement: str = "generique"
     est_actif: bool = True
-    derniere_maj: str = field(default_factory=date_actuelle)
-    metriques: list[Metrique] = field(default_factory=list)
+    derniere_maj: str = Field(default_factory=date_actuelle)
+    metriques: list[Metrique] = Field(default_factory=list)
 
     def est_joingnable(self) -> bool :
         return self.est_actif and bool(self.adresse_ip)
@@ -68,14 +69,13 @@ class Equipement:
         )
         
 
-@dataclass
-class Metrique:
+class Metrique(BaseModel):
     nom: str
     valeur: float
     unite: str = ""
     seuil_warning: float | None = None
     seuil_critical: float | None = None
-    horodatage: str = field(default_factory=date_actuelle)
+    horodatage: str = Field(default_factory=date_actuelle)
 
     def is_warning(self) -> bool :
         if self.seuil_warning is None :
@@ -117,13 +117,12 @@ class Metrique:
             horodatage = data.get("horodatage", date_actuelle()),
         )
     
-@dataclass
-class Alerte:
+class Alerte(BaseModel):
     id_alerte: str
     equipement_id: str
     severite: ImportanceAlerte
     message: str
-    horodatage: str = field(default_factory=date_actuelle)
+    horodatage: str = Field(default_factory=date_actuelle)
     acquittee: bool = False
     acquittee_par: str | None = None
 
@@ -158,17 +157,43 @@ class Alerte:
             acquittee_par = data.get("acquittee_par"),
         )
     
-@dataclass
-class CollecteClient:
+
+class CollecteClient(BaseModel):
     base_url: str
-    token: str
-    timeout: float
+    token: str | None = None
+    timeout: float = 5.0
+    max_retries: int = 3
+    backoff_sec: float = 1.0
 
     def definir_token(self, token: str) -> None :
-        pass
+        self.token = token
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
 
     def envoyer_payload(self, endpoint: str, payload: dict) -> bool :
-        pass
+        url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
+        donnee = json.dump(payload).encode("utf-8")
+
+        for essai in range(1, self.max_retries + 1) :
+            requete = urllib.request.Request(url=url, data = donnee, headers=self._headers(),method="POST")
+
+            try:
+                with urllib.request.urlopen(requete, timeout=self.timeout) as reponse :
+                    return 200 <= reponse.status < 300
+            except (urllib.error.URLError, TimeoutError) :
+                if essai < self.max_retries :
+                    time.sleep(self.backoff_sec * essai)
+        return False
 
     def verifier_connexion(self) -> bool :
-        pass
+        url = f"{self.base_url.rstrip('/')}/health"
+        requete = urllib.request.Request(url=url, headers=self._headers(), method="GET")
+        try :
+            with urllib.request.urlopen(requete, timeout=self.timeout) as reponse :
+                return 200 <= reponse.status < 300
+        except (urllib.error.URLError, TimeoutError) :
+            return False
