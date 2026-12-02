@@ -67,13 +67,28 @@ class Metrique:
     horodatage: str = field(default_factory=date_actuelle)
 
     def is_warning(self) -> bool :
-        pass
+        if self.seuil_warning is None :
+            return False
+        if self.seuil_critical is not None and self.is_error():
+            return False
+
+        return self.valeur >= self.seuil_warning
 
     def is_error(self) -> bool :
         pass
 
     def formater(self) -> str :
         pass
+
+    def to_dict(self) -> dict :
+        return {
+            "nom": self.nom,
+            "valeur": self.valeur,
+            "unite": self.unite,
+            "seuil_warning": self.seuil_warning,
+            "seuil_critical": self.seuil_critical,
+            "horodatage": self.horodatage
+        }
 
 @dataclass
 class Alerte:
@@ -86,10 +101,19 @@ class Alerte:
     acquittee_par: str | None = None
 
     def acquitter(self, utilisateur: str) -> None : 
-        pass
+        self.acquittee = True
+        self.acquittee_par = utilisateur
 
     def to_dict(self) -> dict :
-        pass
+        return {
+            "id_alerte": self.id_alerte,
+            "equipement_id": self.equipement_id,
+            "severite": self.severite,
+            "message": self.message,
+            "horodatage": self.horodatage,
+            "acquittee": self.acquittee,
+            "acquittee_par": self.acquittee_par
+        }
 
 @dataclass
 class CollecteClient:
