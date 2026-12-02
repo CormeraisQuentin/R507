@@ -54,8 +54,19 @@ class Equipement:
             "metriques": [metrique.to_dict() for metrique in self.metriques]
         }
 
-    def from_dict(cls, data: dict) -> Equipement :
-        pass
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Equipement:
+        metriques = [Metrique.from_dict(metrique) for metrique in data.get("metrique", [])]
+        return cls(
+            id_equipement = data["id_equipement"],
+            nom = data["nom"],
+            adresse_ip = data["adresse_ip"],
+            type_equipement = data.get("type_equipement", "generique"),
+            est_actif = bool(data.get("est_actif", True)),
+            derniere_maj = data.get("derniere_maj", date_actuelle()),
+            metriques = metriques,
+        )
+        
 
 @dataclass
 class Metrique:
@@ -95,6 +106,17 @@ class Metrique:
             "horodatage": self.horodatage
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Metrique:
+        return cls(
+            nom = data["nom"],
+            valeur = float(data["valeur"]),
+            unite = data.get("unite", ""),
+            seuil_warning = data.get("seuil_warning"),
+            seuil_critical = data.get("seuil_critical"),
+            horodatage = data.get("horodatage", date_actuelle()),
+        )
+    
 @dataclass
 class Alerte:
     id_alerte: str
@@ -120,6 +142,22 @@ class Alerte:
             "acquittee_par": self.acquittee_par
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Alerte:
+        severite_recup = data.get("severite", ImportanceAlerte.WARNING.value)
+        severite = (
+            severite_recup if isinstance(severite_recup, ImportanceAlerte) else ImportanceAlerte(severite_recup)
+        )
+        return cls(
+            id_alerte = data["id_alerte"],
+            equipement_is = data["equipement_id"],
+            severite = severite,
+            message = data["message"],
+            horodatage = data.get("horodatage", date_actuelle()),
+            acquittee = bool(data.get("acquittee", False)),
+            acquittee_par = data.get("acquittee_par"),
+        )
+    
 @dataclass
 class CollecteClient:
     base_url: str
