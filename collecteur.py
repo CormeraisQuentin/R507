@@ -1,48 +1,43 @@
 from classes_communes import Alerte, Equipement, Metrique, EtatEquipement, ImportanceAlerte
-from pydantic import BaseModel, Field
-from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from fastapi import FastAPI, Depends, Header, Request, HTTPException
+from sqlite import DepotSQLite
+from contextlib import asynccontextmanager
+from typing import Any
+import os, httpx
 
-app = FastAPI()
+AUTH_URL = os.getenv("AUTH_SERVICE_URL", "http://auth:8000/auth/verify")
+DB_PATH = os.getenv("COLLECTOR_DB_PATH", "./collecteur.db")
 
-class GestionDonnee(BaseModel): #Classe de gestion des données 
-    equipements_par_type: list
-    alertes: list[Alerte]
+class AcquittementRQ(BaseModel):
+    utilisateur: str
 
-    def enregistrer_equipements(type_equipement: str, items: list[dict]) -> None :
-        pass
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.db = DepotSQLite(chemin_db=DB_PATH)
+    app.state.http_client = httpx.AsyncClient(timeout=3.0)
+    try:
+        yield
+    finally:
+        await app.state.http_client.aclose()
 
-    def lister_equipements(type_equipement: str) -> list[dict] :
-        pass
+app = FastAPI(title="Collecteur Supervision", lifespan=lifespan)
 
-    def obtenir_equipement(type_equipement: str, equipement_id: str) -> dict | None :
-        pass
+async def verifier_jeton(request: Request, authorization: str | None = Header(default=None)) -> dict [str, Any] : 
+    if not authorization or not authorization.startswith("Bearer") :
+        raise HTTPException(status_code=401, detail="En-tête Authorization Bearer manquant ou mal formé")
+    client : httpx.AsyncClient = request.app.state.http_client
+    auth_verify_url: str = request.app.state.auth_verify_url
 
-    def ajouter_alerte(alerte: Alerte) -> None :
-        pass
+    try :
+        reponse = await client.post(auth_verify_url, headers={"Authorization":authorization})
+    except httpx.TimeoutException :
+        raise HTTPException(status_code=503, detail=
+                            "Délai dépassé lors de la vérification auprès du service Auth")
+    except httpx.HTTPError :
+        raise HTTPException(status_code=503, detail="Service d'authentification indisponible")
 
-class Runtime(BaseModel):   #Classe de traitement des données
-    depot: GestionDonnee
+    if reponse.status_code != 200 :
+        raise HTTPException(status_code=401, detail="Jeton invalide, expiré ou refusé par Auth")
 
-    def traiter_collecte(type_equipement: str, payloads: list[dict]) -> dict :
-        pass
-
-    def calculer_vue_globale() -> dict :
-        pass
-
-    def lister_alertes(non_acquittees_uniquement: bool = False) -> list[dict] : 
-        pass
-
-class Affichage(BaseModel): #Classe d'affichage
-    run: Runtime
-
-    def get_overview() -> dict :
-        pass
-
-    def get_liste(categorie: str) -> list[dict] :
-        pass
-
-    def get_detail() -> dict :
-        pass
-
-    def rendre_tableau_de_bord() -> str :
-        pass
+    return reponse.json()
