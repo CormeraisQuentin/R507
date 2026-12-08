@@ -66,3 +66,95 @@ class DepotSQLite:
             int(alerte.acquittee),
             alerte.acquittee_par,
         )
+
+    def save_equipement(self, equipement: Equipement) -> list[Alerte] :
+        alertes_gen: list[Alerte] = []
+
+        for metrique in equipement.metriques :
+            if metrique.is_error() :
+                alertes_gen.append(Alerte(id_alerte=f"{equipement.id_equipement}:{metrique.nom}:warning:{metrique.horodatage}",
+                equipement_id=equipement. id_equipement,
+                severite=ImportanceAlerte.CRITICAL,
+                message=f"Avertissement critique sur {equipement.nom} ({metrique.formater_sortie()})",
+                horodatage=metrique.horodatage,                         
+                ))
+
+            elif metrique.is_warning():
+                alertes_gen.append(Alerte(id_alerte=f"{equipement.id_equipement}:{metrique.nom}:warning:{metrique.horodatage}",
+                equipement_id=equipement. id_equipement,
+                severite=ImportanceAlerte.WARNING,
+                message=f"Avertissement sur {equipement.nom} ({metrique.formater_sortie()})",
+                horodatage=metrique.horodatage,                         
+                ))
+
+            with self._connect() as connexion :
+                connexion.execute("""
+                INSERT INTO equipements (
+                    id_equipement, nom, adresse_ip, type_equipement, est_actif, derniere_maj, metriques_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (id_equipement) DO UPDATE SET
+                    nom = excluded.nom,
+                    adresse_ip = excluded.adress_ip
+                    type_equipement = excluded.type_equipement,
+                    est_actif = excluded.est_actif,
+                    derniere_maj = excluded.derniere_maj,
+                    metriques_json = excluded.metriques_json;
+                """,
+                self.to_colone_sqlite(equipement),
+                )
+
+                for alerte in alertes_gen :
+                    connexion.execute("""
+                    INSERT OR IGNORE INTO alertes (
+                        id_alerte, equipement_id, severite, message, horodatage, acquittee, acquittee_par    
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    self.to_alerte_sqlite(alerte)
+                    )
+
+            return alertes_gen
+
+    def list_equipements(self, type_equipement: str | None = None) -> list[Equipement] :
+        requete = "SELECT metriques_json FROM equipements"
+        parametres: list[Any] = []
+        if type_equipement:
+            requete += " WHERE type_equipement = ?"
+            parametres.append(type_equipement)
+        requete += " ORDER BY nom ASC;"
+
+        with self._connect() as connexion :
+            colonnes = connexion.execute(requete, parametres).fetchall()
+
+        return [Equipement.model_validate_json(colonne["metriques_json"]) for colonne in colonnes]
+
+    def list_alertes(self, non_acquittee_uniquement: bool = False) -> list[Alerte] :
+        requete = "SELECT * FROM alertes"
+        if non_acquittee_uniquement:
+            requete += " WHERE acquittee = 0"
+        requete += " ORDER BY horodatage DESC;"
+
+        with self._connect() as connexion :
+            colonnes = connexion.execute(requete).fetchall()
+
+        return [
+            Alerte(
+                id_alerte=colonne["id_alerte"],
+                equipement_id=colonne["equipement_id"],
+                severite=ImportanceAlerte(colonne["severite"]),
+                message=colonne["message"],
+                horodatage=colonne["horodatage"],
+                acquittee=bool(colonne["acquittee"]),
+                acquittee_par=colonne["acquittee_par"],
+            )
+            for colonne in colonnes]
+    def acquitter_alerte(self, id_alerte: str, utilisateur: str) -> bool :
+        with self._connect() as connexion :
+            nb_alertes = connexion.execute("""
+            UPDATE alertes
+            SET acquittee = 1, acquittee_par = ?
+            WHERE id_alerte = ?;
+            """,
+            (utilisateur, id_alerte),
+            )
+        return nb_alertes.rowcount > 0
