@@ -20,53 +20,6 @@ class ImportanceAlerte(str, Enum):
     INFO = "info"
     WARNING ="warning"
     CRITICAL = "critical"
-
-class Equipement(BaseModel):
-    id_equipement: str
-    nom: str
-    adresse_ip: str
-    type_equipement: str = "generique"
-    est_actif: bool = True
-    derniere_maj: str = Field(default_factory=date_actuelle)
-    metriques: list[Metrique] = Field(default_factory=list)
-
-    def est_joingnable(self) -> bool :
-        return self.est_actif and bool(self.adresse_ip)
-
-    def etat(self) -> EtatEquipement :
-        if not self.est_joingnable():
-            return EtatEquipement.OFFLINE
-
-        if any(metrique.is_error() for metrique in self.metriques):
-            return EtatEquipement.CRITICAL
-        if any(metrique.is_warning() for metrique in self.metriques):
-            return EtatEquipement.WARNING
-        
-        return EtatEquipement.OK
-
-    def to_dict(self) -> dict :
-        return {
-            "id_equipement": self.id_equipement,
-            "nom": self.nom,
-            "adresse_ip": self.adresse_ip,
-            "type_equipement": self.type_equipement,
-            "est_actif": self.est_actif,
-            "dernier_maj": self.derniere_maj,
-            "metriques": [metrique.to_dict() for metrique in self.metriques]
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Equipement:
-        metriques = [Metrique.from_dict(metrique) for metrique in data.get("metrique", [])]
-        return cls(
-            id_equipement = data["id_equipement"],
-            nom = data["nom"],
-            adresse_ip = data["adresse_ip"],
-            type_equipement = data.get("type_equipement", "generique"),
-            est_actif = bool(data.get("est_actif", True)),
-            derniere_maj = data.get("derniere_maj", date_actuelle()),
-            metriques = metriques,
-        )
         
 
 class Metrique(BaseModel):
@@ -116,6 +69,53 @@ class Metrique(BaseModel):
             seuil_critical = data.get("seuil_critical"),
             horodatage = data.get("horodatage", date_actuelle()),
         )
+
+class Equipement(BaseModel):
+    id_equipement: str
+    nom: str
+    adresse_ip: str
+    type_equipement: str = "generique"
+    est_actif: bool = True
+    derniere_maj: str = Field(default_factory=date_actuelle)
+    metriques: list[Metrique] = Field(default_factory=list)
+
+    def est_joingnable(self) -> bool :
+        return self.est_actif and bool(self.adresse_ip)
+
+    def etat(self) -> EtatEquipement :
+        if not self.est_joingnable():
+            return EtatEquipement.OFFLINE
+
+        if any(metrique.is_error() for metrique in self.metriques):
+            return EtatEquipement.CRITICAL
+        if any(metrique.is_warning() for metrique in self.metriques):
+            return EtatEquipement.WARNING
+        
+        return EtatEquipement.OK
+
+    def to_dict(self) -> dict :
+        return {
+            "id_equipement": self.id_equipement,
+            "nom": self.nom,
+            "adresse_ip": self.adresse_ip,
+            "type_equipement": self.type_equipement,
+            "est_actif": self.est_actif,
+            "derniere_maj": self.derniere_maj,
+            "metriques": [metrique.to_dict() for metrique in self.metriques]
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Equipement:
+        metriques = [Metrique.from_dict(metrique) for metrique in data.get("metriques", [])]
+        return cls(
+            id_equipement = data["id_equipement"],
+            nom = data["nom"],
+            adresse_ip = data["adresse_ip"],
+            type_equipement = data.get("type_equipement", "generique"),
+            est_actif = bool(data.get("est_actif", True)),
+            derniere_maj = data.get("derniere_maj", date_actuelle()),
+            metriques = metriques,
+        )
     
 class Alerte(BaseModel):
     id_alerte: str
@@ -149,7 +149,7 @@ class Alerte(BaseModel):
         )
         return cls(
             id_alerte = data["id_alerte"],
-            equipement_is = data["equipement_id"],
+            equipement_id = data["equipement_id"],
             severite = severite,
             message = data["message"],
             horodatage = data.get("horodatage", date_actuelle()),
@@ -176,7 +176,7 @@ class CollecteClient(BaseModel):
 
     def envoyer_payload(self, endpoint: str, payload: dict) -> bool :
         url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
-        donnee = json.dump(payload).encode("utf-8")
+        donnee = json.dumps(payload).encode("utf-8")
 
         for essai in range(1, self.max_retries + 1) :
             requete = urllib.request.Request(url=url, data = donnee, headers=self._headers(),method="POST")
